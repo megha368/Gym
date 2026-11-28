@@ -69,12 +69,13 @@ components:
   schemas:
     Session:
       type: object
-      required: [id, class_name, instructor_name, start_time, capacity, status]
+      required: [id, class_name, instructor_name, start_time, duration_minutes, capacity, status]
       properties:
         id: { type: integer, example: 4 }
         class_name: { type: string, example: Spin }
         instructor_name: { type: string, example: Diego }
         start_time: { type: string, example: "2026-11-18T19:00:00" }
+        duration_minutes: { type: integer, minimum: 1, example: 60, description: Added by migration 002 }
         capacity: { type: integer, minimum: 1, example: 1 }
         status: { type: string, enum: [scheduled, cancelled] }
     Health:
