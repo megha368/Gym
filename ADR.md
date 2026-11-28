@@ -139,7 +139,7 @@ Context:
 The system has to run in my Azure for Students subscription ($100 of credit, no card) and cost almost nothing when nobody uses it, so everything has to scale to zero.
 
 Decision:
-Each service runs as an Azure Container App on the Consumption plan with 0.25 vCPU, 0.5 GiB, minimum 0 and maximum 1 replica. Each has its own serverless Azure SQL database (0.5 to 1 vCore) on the free offer, which pauses after 60 minutes without use. The UI is a Storage static website, images are in GitHub Container Registry (free, so no Azure Container Registry), logs go to the Log Analytics workspace the Container Apps environment creates, and the pipeline signs in as a managed identity with OIDC, so no Azure password is stored. The cost model is pay-per-use: Container Apps only charge while a replica is running, a paused database charges nothing for compute, and the storage and logs cost cents. The SQL server is in [REGION] instead of switzerlandnorth like everything else, because switzerlandnorth and germanywestcentral weren't accepting new SQL servers.
+Each service runs as an Azure Container App on the Consumption plan with 0.25 vCPU, 0.5 GiB, minimum 0 and maximum 1 replica. Each has its own serverless Azure SQL database (0.5 to 1 vCore) on the free offer, which pauses after 60 minutes without use. The UI is a Storage static website, images are in GitHub Container Registry (free, so no Azure Container Registry), logs go to the Log Analytics workspace the Container Apps environment creates, and the pipeline signs in as a managed identity with OIDC, so no Azure password is stored. The cost model is pay-per-use: Container Apps only charge while a replica is running, a paused database charges nothing for compute, and the storage and logs cost cents. The SQL server is in Denmark instead of switzerlandnorth like everything else, because switzerlandnorth and germanywestcentral weren't accepting new SQL servers.
 
 Scale-to-zero has consequences. The first request after a quiet period has to start the container and may also find the database paused, which takes about a minute to resume. Meanwhile Azure answers 503 "App port is not ready", so the UI waits and retries with a "starting up" message. The services connect with retries and backoff (about 45 seconds at startup, a few seconds per request), gunicorn's timeout is 120 seconds so startup isn't killed while it waits, and Bookings waits 10 seconds for Scheduling on Azure instead of 2 because Scheduling may be asleep too. Migrations run at startup, which is only safe because there is at most one replica with one gunicorn worker, so they can never run twice at once. The deploy's health check waits up to 5 minutes for this.
 
@@ -175,3 +175,25 @@ Testing against SQLite, rejected because SQL Server's SQL is different and it wo
 
 Consequences:
 A broken build, failing test or wrong system.yaml can't reach Azure. CI takes about 10 minutes because it starts SQL Server several times, and a bug only in the UI or only on Azure can still get through.
+
+
+
+10. Not built: a message broker between the services
+
+Date: 2026-11-28
+
+Status: Decided
+
+Context:
+The services only talk through direct HTTP calls from Bookings to Scheduling. ADR-7 notes the gap this leaves: when a session is cancelled in Scheduling, Bookings never finds out, so its bookings keep pointing at a cancelled session, nobody is told, and passes aren't refunded.
+
+Decision:
+I deliberately didn't build a message broker (like Azure Service Bus), which §1c puts out of scope. With one, Scheduling would publish a "session cancelled" event, and Bookings would subscribe to it, cancel the bookings, give back the pass credits and tell the members, without Scheduling having to know Bookings exists. For now Bookings shows the session's status when it lists bookings, so a member can see that a class was cancelled.
+
+I would build it if sessions got cancelled often enough that members missing them became a real problem, if there were notifications to send, or if a third service also needed to react to schedule changes.
+
+Alternatives considered:
+Scheduling calling Bookings directly when a session is cancelled, rejected because it makes the services depend on each other in both directions. A job in Bookings that regularly checks for cancelled sessions, rejected because background job runners are also out of scope.
+
+Consequences:
+The system stays simpler and cheaper, with no extra resource to pay for. A cancelled class is only visible when a member looks at their bookings.
